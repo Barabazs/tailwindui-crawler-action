@@ -53,8 +53,73 @@ inputs:
     required: false
     default: "master"
 runs:
-  using: "docker"
-  image: "Dockerfile"
+  using: "composite"
+  steps:
+    # Checkout crawler repository
+    - name: Checkout crawler
+      uses: actions/checkout@v4
+      with:
+        repository: ${{ inputs.crawler }}
+        ref: ${{ inputs.crawlerref }}
+        token: ${{ inputs.token }}
+        path: crawler
+
+    # Checkout workspace repository (for .env file)
+    - name: Checkout workspace
+      uses: actions/checkout@v4
+      with:
+        repository: ${{ inputs.repository }}
+        ref: ${{ inputs.current_branch }}
+        token: ${{ inputs.token }}
+        path: workspace
+
+    # Checkout output repository
+    - name: Checkout output
+      uses: actions/checkout@v4
+      with:
+        repository: ${{ inputs.output }}
+        ref: ${{ inputs.branch }}
+        token: ${{ inputs.token }}
+        path: output
+
+    # Install crawler dependencies
+    - name: Install crawler dependencies
+      run: cd crawler && npm install
+      shell: bash
+
+    # Copy .env from workspace to crawler
+    - name: Copy .env file
+      run: |
+        touch workspace/.env
+        cp workspace/.env crawler/.env
+      shell: bash
+
+    # Run crawler
+    - name: Run crawler
+      run: |
+        cd crawler
+        OUTPUT="../output/${{ inputs.outputfolder }}" \
+        EMAIL="${{ inputs.email }}" \
+        PASSWORD="${{ inputs.password }}" \
+        node index.mjs
+      shell: bash
+
+    # Commit and push changes
+    - name: Commit and push changes
+      run: |
+        cd output
+        git config user.name "${{ inputs.actor }}"
+        git config user.email "${{ inputs.actor }}@users.noreply.github.com"
+        git add .
+        git commit -m "${{ inputs.commitmessage }}" || exit 0
+
+        force_option=""
+        if [[ "${{ inputs.force }}" == "true" ]]; then
+          force_option="--force"
+        fi
+
+        git push origin "HEAD:${{ inputs.branch }}" $force_option
+      shell: bash
 branding:
   icon: "refresh-cw"
   color: "blue"
